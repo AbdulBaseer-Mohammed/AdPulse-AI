@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+build/
+
+# Generated reports and build files
+backend/artifacts/reports/
+*.tsbuildinfo
+
+.env
