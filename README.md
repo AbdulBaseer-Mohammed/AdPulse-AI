@@ -4,6 +4,24 @@ Production-grade multi-tenant SaaS application for marketing analytics, campaign
 
 ---
 
+## 🎥 Project Demo
+
+- **Repository Demo Video (Git LFS):** [AdPulse-AI-Demo.mp4](docs/demo/AdPulse-AI-Demo.mp4)
+- **Google Drive Backup Link:** [Watch / Download Demo on Google Drive](https://drive.google.com/file/d/15BKaWDuU1WGwE6HcZXFo5pcC1h-m4BTD/view?usp=sharing)
+
+> **What the demo showcases:** An end-to-end walkthrough of **AdPulse AI** powered by the seeded **UrbanStep Shoes** (INR) multi-platform workspace — covering the Executive Overview dashboard, Campaign Management CRUD & details, Advanced Analytics, AI Marketing Copilot grounded in real workspace metrics, AI Creative Studio, K-Means Audience Intelligence, A/B Testing & Experiments (two-proportion z-test), AI Budget Optimization, Competitor Intelligence, and PDF/CSV reporting.
+
+---
+
+## Core Features & Technology Stack
+
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, React Router v6, TanStack Query v5, Recharts, React Hook Form + Zod, Lucide Icons (Light/Dark theme).
+- **Backend:** Python 3.12, FastAPI, Async SQLAlchemy 2.x, Alembic, Pydantic v2, Argon2 (`argon2-cffi`), PyJWT + rotating refresh tokens, ReportLab.
+- **Database & Queue:** PostgreSQL / Neon (`asyncpg` / `psycopg2`), Redis + Celery (with `CELERY_TASK_ALWAYS_EAGER=true` local sync fallback).
+- **AI & ML:** OpenAI Responses API (with `DEMO_MODE=true` deterministic fallback), Scikit-learn (K-Means + Silhouette, Linear Regression / Random Forest / HistGradientBoosting, Isolation Forest), Pandas, NumPy, Joblib.
+
+---
+
 ## Architecture Overview
 
 ```mermaid
