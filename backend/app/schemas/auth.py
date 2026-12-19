@@ -50,7 +50,18 @@ class UserMeResponse(BaseModel):
     email: str
     full_name: str
     is_active: bool
+    platform_role: str = "client"
+    account_status: str = "active"
     organizations: list[OrganizationSummary]
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=200)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class OrganizationCreateRequest(BaseModel):

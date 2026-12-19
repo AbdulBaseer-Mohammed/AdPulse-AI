@@ -51,13 +51,29 @@ async def get_current_user(
             detail="Invalid or expired access token",
         )
 
-    user = await db.scalar(select(User).where(User.id == user_id, User.is_active.is_(True)))
+    user = await db.scalar(
+        select(User).where(
+            User.id == user_id,
+            User.is_active.is_(True),
+            User.account_status == "active",
+        )
+    )
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
     return user
+
+
+async def require_platform_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Strictly enforce platform-level ADMIN role; clients are always denied (403)."""
+    if current_user.platform_role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required",
+        )
+    return current_user
 
 
 async def get_org_context(

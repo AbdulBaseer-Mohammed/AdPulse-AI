@@ -14,3 +14,9 @@ backend/artifacts/reports/
 *.tsbuildinfo
 
 .env
+
+backend/artifacts/deliverables/
+*.db
+*.sqlite
+*.sqlite3
+backend/.env

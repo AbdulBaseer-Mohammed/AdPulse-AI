@@ -16,6 +16,8 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    platform_role: Mapped[str] = mapped_column(String(32), default="client", nullable=False)
+    account_status: Mapped[str] = mapped_column(String(32), default="active", nullable=False)
 
     memberships: Mapped[list["OrganizationMember"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "backend/.env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -37,7 +37,22 @@ class Settings(BaseSettings):
 
     ML_ARTIFACTS_DIR: str = "./artifacts/models"
     REPORTS_DIR: str = "./artifacts/reports"
+    DELIVERABLES_DIR: str = "./artifacts/deliverables"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Customer Support / Customer Care (configured via env or admin settings; blank until provided)
+    CUSTOMER_CARE_PHONE: str = ""
+    CUSTOMER_CARE_WHATSAPP: str = ""
+    CUSTOMER_CARE_HOURS: str = ""
+    CUSTOMER_CARE_EMAIL: str = ""
+
+    # Meta Marketing API & OAuth Configuration (never expose secrets to frontend)
+    META_APP_ID: str = ""
+    META_APP_SECRET: str = ""
+    META_REDIRECT_URI: str = "http://localhost:8000/api/v1/meta/oauth/callback"
+    META_GRAPH_API_VERSION: str = "v27.0"
+    TOKEN_ENCRYPTION_KEY: str = ""
+    APP_BASE_URL: str = "http://localhost:5173"
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
@@ -74,6 +89,12 @@ class Settings(BaseSettings):
     @property
     def reports_path(self) -> Path:
         path = Path(self.REPORTS_DIR)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @property
+    def deliverables_path(self) -> Path:
+        path = Path(self.DELIVERABLES_DIR)
         path.mkdir(parents=True, exist_ok=True)
         return path
 

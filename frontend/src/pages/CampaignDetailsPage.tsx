@@ -125,11 +125,6 @@ export const CampaignDetailsPage: React.FC = () => {
           <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold uppercase text-indigo-700">
             {campaign.status}
           </span>
-          {campaign.is_demo && (
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold uppercase text-slate-600">
-              DEMO DATA
-            </span>
-          )}
         </div>
       </div>
 

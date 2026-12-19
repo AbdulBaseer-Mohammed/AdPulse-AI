@@ -13,6 +13,8 @@ export interface UserMe {
   email: string;
   full_name: string;
   is_active: boolean;
+  platform_role: "client" | "admin" | string;
+  account_status: "active" | "suspended" | string;
   organizations: OrganizationSummary[];
 }
 
@@ -294,4 +296,148 @@ export interface IntegrationItem {
   last_synced_at?: string | null;
   metadata_json: Record<string, unknown>;
   oauth_scaffold_url: string;
+}
+
+export interface SupportConfig {
+  phone?: string | null;
+  tel_href?: string | null;
+  whatsapp_number?: string | null;
+  whatsapp_href?: string | null;
+  working_hours?: string | null;
+  support_email?: string | null;
+  is_configured: boolean;
+  source: "organization_settings" | "environment" | "unconfigured" | string;
+}
+
+export interface WorkTask {
+  id: string;
+  project_id: string;
+  title: string;
+  description?: string | null;
+  status: "completed" | "in_progress" | "pending";
+  milestone_name?: string | null;
+  due_date?: string | null;
+  sort_order: number;
+  updated_at: string;
+}
+
+export interface WorkUpdate {
+  id: string;
+  update_type: string;
+  message: string;
+  created_at: string;
+}
+
+export interface WorkDeliverable {
+  id: string;
+  title: string;
+  file_name: string;
+  file_size_bytes: number;
+  mime_type: string;
+  created_at: string;
+}
+
+export interface WorkProject {
+  id: string;
+  organization_id: string;
+  organization_name?: string | null;
+  client_user_id?: string | null;
+  name: string;
+  description?: string | null;
+  status: "not_started" | "in_progress" | "under_review" | "waiting_for_client" | "completed" | "on_hold";
+  start_date: string;
+  expected_delivery_date: string;
+  revised_delivery_date?: string | null;
+  assigned_team: string[];
+  is_demo: boolean;
+  is_overdue: boolean;
+  completion_pct: number;
+  completed_tasks: number;
+  in_progress_tasks: number;
+  pending_tasks: number;
+  total_tasks: number;
+  milestones: Array<{
+    name: string;
+    total: number;
+    completed: number;
+    in_progress: number;
+    pending: number;
+    completion_pct: number;
+  }>;
+  tasks: WorkTask[];
+  updates: WorkUpdate[];
+  deliverables: WorkDeliverable[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupportTicketMessage {
+  id: string;
+  sender_role: "client" | "admin" | string;
+  message: string;
+  created_at: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  organization_id: string;
+  organization_name?: string | null;
+  user_id: string;
+  user_name?: string | null;
+  user_email?: string | null;
+  subject: string;
+  category: string;
+  priority: string;
+  status: "open" | "in_progress" | "resolved" | "closed";
+  created_at: string;
+  updated_at: string;
+  messages: SupportTicketMessage[];
+}
+
+export interface AdminOverview {
+  kpis: {
+    total_clients: number;
+    active_clients: number;
+    suspended_clients: number;
+    total_campaigns: number;
+    active_campaigns: number;
+    completed_campaigns: number;
+    pending_campaigns: number;
+    total_spend: number;
+    total_revenue: number;
+    total_conversions: number;
+    blended_roas: number;
+    pending_tickets: number;
+    total_projects: number;
+    overdue_projects: number;
+  };
+  ai_status: {
+    demo_mode: boolean;
+    openai_model: string;
+    openai_key_configured: boolean;
+    live_ai_enabled: boolean;
+    mode_label: string;
+  };
+  recent_activities: Array<{
+    id: string;
+    action: string;
+    resource_type: string;
+    resource_id?: string | null;
+    created_at: string;
+  }>;
+}
+
+export interface AdminClientItem {
+  id: string;
+  email: string;
+  full_name: string;
+  platform_role: string;
+  account_status: string;
+  is_active: boolean;
+  organization_id?: string | null;
+  organization_name?: string | null;
+  default_currency: string;
+  campaigns_count: number;
+  projects_count: number;
+  created_at: string;
 }

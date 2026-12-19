@@ -126,11 +126,6 @@ export const AudiencePage: React.FC = () => {
             <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
               Audience Intelligence
             </h1>
-            {kpis?.has_demo_data && (
-              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300">
-                DEMO DATA
-              </span>
-            )}
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Privacy-conscious K-Means behavioral segmentation, engagement metrics, and segment recommendations.
@@ -334,11 +329,6 @@ export const AudiencePage: React.FC = () => {
                 <strong>{activeDataset.silhouette_score?.toFixed(3) ?? "N/A"}</strong>
               </p>
             </div>
-            {activeDataset.is_demo && (
-              <span className="rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-semibold uppercase text-indigo-700">
-                DEMO DATA
-              </span>
-            )}
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     ad_studio,
+    admin,
     analytics,
     assistant,
     audience,
@@ -12,11 +13,14 @@ from app.api.v1 import (
     experiments,
     imports,
     integrations,
+    meta_ads,
     notifications,
     optimization,
     organizations,
     predictions,
     reports,
+    support,
+    work_progress,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -36,3 +40,7 @@ api_router.include_router(integrations.router)
 api_router.include_router(experiments.router)
 api_router.include_router(budgets.router)
 api_router.include_router(notifications.router)
+api_router.include_router(support.router)
+api_router.include_router(work_progress.router)
+api_router.include_router(admin.router)
+api_router.include_router(meta_ads.router)

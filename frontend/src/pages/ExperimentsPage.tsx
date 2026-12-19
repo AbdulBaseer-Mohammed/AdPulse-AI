@@ -197,11 +197,6 @@ export const ExperimentsPage: React.FC = () => {
                     <h2 className="text-base font-bold text-slate-900 dark:text-white">
                       {exp.name}
                     </h2>
-                    {exp.is_demo && (
-                      <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-indigo-700">
-                        DEMO DATA
-                      </span>
-                    )}
                     {exp.statistics.is_significant && exp.statistics.winner_name && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
                         <Award className="h-3 w-3" /> Winner: {exp.statistics.winner_name}

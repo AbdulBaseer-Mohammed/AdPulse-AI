@@ -120,11 +120,6 @@ export const OverviewPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {kpis.has_demo_data && (
-            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300">
-              DEMO DATA
-            </span>
-          )}
           {kpis.has_imported_data && (
             <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
               IMPORTED DATA
@@ -141,7 +136,7 @@ export const OverviewPage: React.FC = () => {
               This workspace has no campaign metrics yet
             </p>
             <p className="text-xs text-indigo-800 dark:text-indigo-300">
-              Load the 90-day <strong>UrbanStep Shoes (INR)</strong> e-commerce demo dataset or import your own CSV in Integrations.
+              Generate a 90-day <strong>UrbanStep Shoes (INR)</strong> e-commerce workspace dataset or import your own CSV in Integrations.
             </p>
           </div>
           <button
@@ -150,7 +145,7 @@ export const OverviewPage: React.FC = () => {
             className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {seedMut.isPending ? "Loading Demo Data..." : "Load UrbanStep Shoes Demo Data"}
+            {seedMut.isPending ? "Generating AI Data..." : "Generate AI Data"}
           </button>
         </div>
       )}

@@ -10,12 +10,27 @@ from app.models.intelligence import (
     CompetitorSource,
     GeneratedReport,
 )
+from app.models.meta_ads import (
+    MetaAdAccount,
+    MetaAnalyticsSync,
+    MetaCampaignDraft,
+    MetaIntegrationError,
+    MetaOAuthState,
+)
 from app.models.ml import (
     AudienceDataset,
     AudienceSegment,
     ModelRun,
     Prediction,
     Recommendation,
+)
+from app.models.work_progress import (
+    SupportTicket,
+    SupportTicketMessage,
+    WorkDeliverable,
+    WorkProject,
+    WorkTask,
+    WorkUpdate,
 )
 
 __all__ = [
@@ -43,4 +58,15 @@ __all__ = [
     "ExperimentVariant",
     "BudgetThreshold",
     "Notification",
+    "WorkProject",
+    "WorkTask",
+    "WorkUpdate",
+    "WorkDeliverable",
+    "SupportTicket",
+    "SupportTicketMessage",
+    "MetaOAuthState",
+    "MetaAdAccount",
+    "MetaCampaignDraft",
+    "MetaAnalyticsSync",
+    "MetaIntegrationError",
 ]

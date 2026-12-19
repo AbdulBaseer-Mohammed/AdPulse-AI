@@ -38,12 +38,16 @@ class GoogleAdsAdapter(AdPlatformAdapter):
         }
 
 
+from app.core.config import get_settings
+
+
 class MetaAdsAdapter(AdPlatformAdapter):
     platform_name = "meta_ads"
 
     def get_oauth_authorization_url(self, state: str, redirect_uri: str) -> str:
+        version = get_settings().META_GRAPH_API_VERSION or "v27.0"
         return (
-            "https://www.facebook.com/v20.0/dialog/oauth"
+            f"https://www.facebook.com/{version}/dialog/oauth"
             f"?scope=ads_read&response_type=code&state={state}&redirect_uri={redirect_uri}"
         )
 

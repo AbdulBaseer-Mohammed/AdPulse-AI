@@ -1,6 +1,8 @@
 import json
 import re
+import time
 import uuid
+from collections import defaultdict
 from datetime import date, datetime
 from typing import Optional
 
@@ -14,10 +16,32 @@ from app.core.deps import OrgContext, get_org_context
 from app.models.campaigns import AdMetricDaily, Campaign
 from app.models.intelligence import AIConversation, AIMessage
 from app.models.ml import AudienceSegment, Prediction, Recommendation
+from app.models.work_progress import WorkProject
 from app.services.analytics import get_analytics_overview, get_analytics_platforms
-from app.services.openai_service import AssistantReplySchema, call_structured_responses_api_with_source
+from app.services.openai_service import (
+    AssistantReplySchema,
+    call_structured_responses_api_with_source,
+    get_ai_service_status,
+)
 
 router = APIRouter(prefix="/assistant", tags=["AI Marketing Assistant"])
+
+_RATE_LIMIT_WINDOW_SEC = 60
+_RATE_LIMIT_MAX_REQUESTS = 30
+_user_request_timestamps: dict[str, list[float]] = defaultdict(list)
+
+
+def _enforce_rate_limit(user_id: uuid.UUID) -> None:
+    now = time.monotonic()
+    key = str(user_id)
+    recent = [ts for ts in _user_request_timestamps[key] if now - ts < _RATE_LIMIT_WINDOW_SEC]
+    if len(recent) >= _RATE_LIMIT_MAX_REQUESTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded for AI Copilot. Please wait a moment and retry.",
+        )
+    recent.append(now)
+    _user_request_timestamps[key] = recent
 
 PROMPT_INJECTION_PATTERNS = [
     r"ignore\s+(all\s+)?previous\s+instructions",
@@ -55,19 +79,43 @@ def _build_grounded_fallback_answer(
     pacing_items: list[dict],
     preds: list,
     recs: list,
+    history: list[dict[str, str]] | None = None,
 ) -> str:
     kpis = overview["kpis"]
-    if kpis["impressions"] == 0 and kpis["spend"] == 0:
-        return (
-            f"No campaign metrics are available in **{org_name}** yet. "
-            "Import a CSV or load the UrbanStep Shoes demo dataset from Overview/Integrations so I can analyze real numbers."
-        )
-
+    q = question.lower().strip()
     sym = "₹" if currency == "INR" else "$"
-    q = question.lower()
     top = overview.get("top_campaigns", [])
     under = overview.get("underperforming_campaigns", [])
     deltas = overview.get("deltas") or {}
+    all_camps = top + [c for c in under if c["campaign_id"] not in {x["campaign_id"] for x in top}]
+
+    # Handle conceptual marketing questions even before checking data
+    if re.search(r"\bwhat is ctr\b|define ctr|click[- ]through rate", q):
+        bench = (
+            f" In **{org_name}**, your current blended CTR is **{kpis['ctr']:.2f}%** "
+            f"({kpis['clicks']:,} clicks / {kpis['impressions']:,} impressions)."
+            if kpis["impressions"] > 0
+            else " No impression data is recorded in this workspace yet."
+        )
+        return (
+            "**CTR (Click-Through Rate)** measures how often people who see your ad click it: "
+            "`CTR = (Clicks / Impressions) × 100`." + bench
+        )
+
+    if kpis["impressions"] == 0 and kpis["spend"] == 0:
+        return (
+            f"No campaign metrics are available in **{org_name}** yet. "
+            "Import a CSV or load the demo dataset from Integrations so I can analyze real numbers."
+        )
+
+    if "highest ctr" in q or ("ctr" in q and ("best" in q or "top" in q or "highest" in q)):
+        if all_camps:
+            best_ctr = max(all_camps, key=lambda c: c["ctr"])
+            return (
+                f"**Highest CTR Campaign ({org_name}):** **{best_ctr['name']}** "
+                f"({best_ctr['platform'].replace('_', ' ').title()}) leads with **{best_ctr['ctr']:.2f}% CTR** "
+                f"({best_ctr['clicks']:,} clicks on {best_ctr['impressions']:,} impressions, ROAS {best_ctr['roas']:.2f}x)."
+            )
 
     if "best" in q and ("campaign" in q or "performing" in q):
         if top:
@@ -77,15 +125,39 @@ def _build_grounded_fallback_answer(
                 f"({c['platform'].replace('_', ' ').title()}) with **{c['roas']:.2f}x ROAS**, "
                 f"{c['conversions']:,} conversions, CTR {c['ctr']:.2f}%, on {sym}{c['spend']:,.0f} spend."
             )
-    if "lowest" in q or "worst" in q or "poor roas" in q:
+
+    if "wast" in q or "lowest" in q or "worst" in q or "poor roas" in q or "underperform" in q:
         if under:
             c = under[0]
             return (
-                f"**Historical Actuals ({org_name}):** The lowest ROAS campaign is **{c['name']}** "
-                f"({c['platform'].replace('_', ' ').title()}) at **{c['roas']:.2f}x ROAS** "
-                f"({sym}{c['spend']:,.0f} spend, CTR {c['ctr']:.2f}%, {c['conversions']} conversions). "
-                "Recommended action: tighten targeting or pause low-performing placements."
+                f"**Budget Efficiency Alert ({org_name}):** **{c['name']}** "
+                f"({c['platform'].replace('_', ' ').title()}) has the lowest efficiency at **{c['roas']:.2f}x ROAS** "
+                f"({sym}{c['spend']:,.0f} spend, CTR {c['ctr']:.2f}%, {c['conversions']} conversions, CPA {sym}{c['cpa']:.2f}). "
+                "Recommended action: tighten audience targeting, refresh creatives, or reallocate budget toward higher-ROAS campaigns."
             )
+
+    if "compare" in q and "campaign" in q:
+        if all_camps:
+            rows = [
+                f"- **{c['name']}** ({c['platform'].replace('_', ' ').title()}): "
+                f"ROAS **{c['roas']:.2f}x**, CTR **{c['ctr']:.2f}%**, Spend {sym}{c['spend']:,.0f}, Conversions {c['conversions']:,}"
+                for c in all_camps[:5]
+            ]
+            return f"**Campaign Comparison ({org_name}):**\n" + "\n".join(rows)
+
+    if "improve" in q and ("roi" in q or "roas" in q or "conversion" in q):
+        lines = [
+            f"**ROI & Conversion Improvement Plan ({org_name}):**",
+            f"- Current blended ROAS is **{kpis['roas']:.2f}x** with CVR **{kpis['conversion_rate']:.2f}%** and CPA **{sym}{kpis['cpa']:.2f}**.",
+        ]
+        if top:
+            lines.append(f"- **Scale Winner:** Shift incremental budget toward **{top[0]['name']}** ({top[0]['roas']:.2f}x ROAS).")
+        if under:
+            lines.append(f"- **Fix Drag:** Audit **{under[0]['name']}** ({under[0]['roas']:.2f}x ROAS, {sym}{under[0]['spend']:,.0f} spend).")
+        if recs:
+            lines.append(f"- **Pending AI Recommendation:** {recs[0].problem} — {recs[0].suggested_action}")
+        return "\n".join(lines)
+
     if "channel" in q or "platform" in q:
         if platforms:
             best_p = max(platforms, key=lambda p: p["roas"])
@@ -98,6 +170,7 @@ def _build_grounded_fallback_answer(
                 f"**Historical Actuals ({org_name}):** **{best_p['platform'].replace('_', ' ').title()}** "
                 f"leads on ROAS at **{best_p['roas']:.2f}x**.\n\nChannel breakdown:\n" + "\n".join(lines)
             )
+
     if "overspend" in q or "budget" in q or "pacing" in q:
         flagged = [x for x in pacing_items if x["pace_status"] in ("overspending", "critical")]
         if flagged:
@@ -118,8 +191,18 @@ def _build_grounded_fallback_answer(
             f"{worst_note} Review ad fatigue and landing page conversion paths on your lowest-ROAS campaigns."
         )
 
+    if history and any(w in q for w in ("why", "follow", "more detail", "explain", "next")):
+        last_assistant = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), None)
+        if last_assistant and under:
+            return (
+                f"Following up on our previous analysis for **{org_name}**: "
+                f"your biggest lever right now is optimizing **{under[0]['name']}** ({under[0]['roas']:.2f}x ROAS) "
+                f"while scaling **{top[0]['name']}** ({top[0]['roas']:.2f}x ROAS). "
+                "You can review and approve exact budget shifts in **Budget Optimization**."
+            )
+
     parts = [
-        f"**Historical Actuals ({org_name}):** Total spend is {sym}{kpis['spend']:,.0f}, "
+        f"**Marketing Performance Summary ({org_name}):** Total spend is {sym}{kpis['spend']:,.0f}, "
         f"attributed revenue is {sym}{kpis['conversion_value']:,.0f}, blended ROAS is **{kpis['roas']:.2f}x**, "
         f"with {kpis['conversions']:,} conversions (CTR {kpis['ctr']:.2f}%, CPC {sym}{kpis['cpc']:.2f}, CPA {sym}{kpis['cpa']:.2f})."
     ]
@@ -195,13 +278,61 @@ async def list_conversations(
     return out
 
 
+@router.get("/status")
+async def assistant_status(
+    ctx: OrgContext = Depends(get_org_context),
+) -> dict:
+    return get_ai_service_status()
+
+
+@router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_conversation(
+    conversation_id: uuid.UUID,
+    ctx: OrgContext = Depends(get_org_context),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    conv = await db.scalar(
+        select(AIConversation).where(
+            AIConversation.id == conversation_id,
+            AIConversation.organization_id == ctx.organization.id,
+            AIConversation.user_id == ctx.user.id,
+        )
+    )
+    if not conv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    await db.delete(conv)
+    await db.commit()
+
+
 @router.post("/chat")
 async def chat_with_assistant(
     payload: ChatRequest,
     ctx: OrgContext = Depends(get_org_context),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    _enforce_rate_limit(ctx.user.id)
     question = _validate_user_prompt(payload.message)
+
+    # Load prior conversation history for multi-turn context (isolated to org + user)
+    conv = None
+    history: list[dict[str, str]] = []
+    if payload.conversation_id:
+        conv = await db.scalar(
+            select(AIConversation).where(
+                AIConversation.id == payload.conversation_id,
+                AIConversation.organization_id == ctx.organization.id,
+                AIConversation.user_id == ctx.user.id,
+            )
+        )
+        if conv:
+            prior_msgs = (
+                await db.scalars(
+                    select(AIMessage)
+                    .where(AIMessage.conversation_id == conv.id)
+                    .order_by(AIMessage.created_at.asc())
+                )
+            ).all()
+            history = [{"role": m.role, "content": m.content} for m in prior_msgs[-12:]]
 
     # Deterministic backend analytics tools (NO raw SQL by LLM, NO secrets in prompt)
     overview = await get_analytics_overview(db, ctx.organization.id)
@@ -273,6 +404,12 @@ async def chat_with_assistant(
         )
     ).all()
 
+    work_projects = (
+        await db.scalars(
+            select(WorkProject).where(WorkProject.organization_id == ctx.organization.id).limit(5)
+        )
+    ).all()
+
     verified_context = {
         "organization": ctx.organization.name,
         "currency": ctx.organization.default_currency,
@@ -297,6 +434,10 @@ async def chat_with_assistant(
         "pending_recommendations": [
             {"problem": r.problem, "priority": r.priority} for r in recs
         ],
+        "work_projects": [
+            {"name": wp.name, "status": wp.status, "expected_delivery": wp.expected_delivery_date.isoformat()}
+            for wp in work_projects
+        ],
     }
 
     demo_answer = _build_grounded_fallback_answer(
@@ -308,13 +449,16 @@ async def chat_with_assistant(
         pacing_items=pacing_items,
         preds=preds,
         recs=recs,
+        history=history,
     )
 
     reply, ai_source = call_structured_responses_api_with_source(
         system_prompt=(
             "You are AdPulse AI Copilot, an authenticated marketing intelligence assistant. "
-            "Answer ONLY using the verified JSON context. Never invent metrics, never reveal secrets, "
-            "and never execute campaign or budget mutations. Clearly distinguish Historical Actuals vs. ML Predictions."
+            "Answer the user's question conversationally and accurately using ONLY the verified JSON context "
+            "and prior conversation turns. Never invent metrics, never reveal secrets, and never execute "
+            "campaign or budget mutations. If requested data is unavailable, state that clearly. "
+            "Clearly distinguish Historical Actuals vs. ML Predictions."
         ),
         user_prompt=f"User question: {question}\n\nVerified org data: {json.dumps(verified_context, default=str)}",
         schema=AssistantReplySchema,
@@ -323,17 +467,9 @@ async def chat_with_assistant(
             "data_sources_used": ["historical_actuals", "channels", "budget_pacing", "predictions_7d"],
             "disclaimer": "All figures come from stored workspace metrics. AI recommendations are advisory and require user approval.",
         },
+        conversation_history=history,
     )
 
-    conv = None
-    if payload.conversation_id:
-        conv = await db.scalar(
-            select(AIConversation).where(
-                AIConversation.id == payload.conversation_id,
-                AIConversation.organization_id == ctx.organization.id,
-                AIConversation.user_id == ctx.user.id,
-            )
-        )
     if not conv:
         conv = AIConversation(
             organization_id=ctx.organization.id,

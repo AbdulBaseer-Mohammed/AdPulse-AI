@@ -403,7 +403,7 @@ export const CampaignsPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-3">
                         <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                          {c.is_demo ? "DEMO DATA" : "INTERNAL"}
+                          {c.is_demo ? "WORKSPACE" : "INTERNAL"}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">

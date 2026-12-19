@@ -18,6 +18,10 @@ class AdCreativeOutputSchema(BaseModel):
     hashtags: list[str] = Field(min_length=3, max_length=6)
     creative_variations: list[str] = Field(min_length=2, max_length=3)
     creative_strategy: str
+    image_prompt: str = ""
+    targeting_recommendations: list[str] = Field(default_factory=list)
+    keyword_suggestions: list[str] = Field(default_factory=list)
+    placement_suggestions: list[str] = Field(default_factory=list)
 
 
 class OptimizationExplanationSchema(BaseModel):
@@ -50,6 +54,21 @@ def _is_demo_ai() -> bool:
     return not key or key.startswith("sk-your-")
 
 
+def get_ai_service_status() -> dict[str, Any]:
+    """Return non-secret AI service configuration status for Copilot & Admin Monitoring."""
+    settings = get_settings()
+    key = (settings.OPENAI_API_KEY or "").strip()
+    key_configured = bool(key and not key.startswith("sk-your-"))
+    live_enabled = (not settings.DEMO_MODE) and key_configured
+    return {
+        "demo_mode": settings.DEMO_MODE,
+        "openai_model": settings.OPENAI_MODEL,
+        "openai_key_configured": key_configured,
+        "live_ai_enabled": live_enabled,
+        "mode_label": "Live OpenAI Responses API" if live_enabled else "Simulated Demo / Fallback Mode",
+    }
+
+
 def call_structured_responses_api(
     *,
     system_prompt: str,
@@ -73,20 +92,27 @@ def call_structured_responses_api_with_source(
     user_prompt: str,
     schema: Type[T],
     demo_payload: dict[str, Any],
+    conversation_history: list[dict[str, str]] | None = None,
 ) -> tuple[T, str]:
     """Invoke OpenAI Responses API and return (validated_model, source_label)."""
     if _is_demo_ai():
         return schema.model_validate(demo_payload), "simulated_demo"
 
     settings = get_settings()
-    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    client = OpenAI(api_key=settings.OPENAI_API_KEY, timeout=30.0)
+    messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+    if conversation_history:
+        for msg in conversation_history[-12:]:
+            role = msg.get("role")
+            content = (msg.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": user_prompt})
+
     try:
         response = client.responses.parse(
             model=settings.OPENAI_MODEL,
-            input=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
+            input=messages,
             text_format=schema,
         )
         if response.output_parsed is not None:
@@ -136,6 +162,26 @@ def generate_ad_creative_structured(inputs: dict[str, Any]) -> tuple[AdCreativeO
             f"Uses a {tone} voice in {language} tailored for {platform.replace('_', ' ')} ({objective}). "
             f"Highlights {benefits} for {audience}."
         ),
+        "image_prompt": (
+            f"High-resolution studio lifestyle photo of {product} by {brand}, clean modern lighting, "
+            f"showing {benefits}, tailored for {audience} in {location}, no embedded text."
+        ),
+        "targeting_recommendations": [
+            f"Core Audience: {audience} in {location}",
+            f"Interests: {product}, Online Shopping, Brand Engagement",
+            "Exclude recent 14-day converters for prospecting campaigns",
+        ],
+        "keyword_suggestions": [
+            f"{brand} {product}",
+            f"buy {product} {location}",
+            f"best {product} for {audience}",
+        ],
+        "placement_suggestions": [
+            "Facebook Feed",
+            "Instagram Feed",
+            "Instagram Reels",
+            "Instagram Stories",
+        ],
     }
 
     return call_structured_responses_api_with_source(

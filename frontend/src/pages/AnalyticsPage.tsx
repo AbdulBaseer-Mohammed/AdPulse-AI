@@ -149,11 +149,6 @@ export const AnalyticsPage: React.FC = () => {
             <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
               Advanced Marketing Analytics
             </h1>
-            {kpis?.has_demo_data && (
-              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300">
-                DEMO DATA
-              </span>
-            )}
           </div>
           <p className="text-sm text-slate-500">
             Aggregate-sum KPIs, channel comparisons, campaign diagnostics, ML forecasts, and exports.

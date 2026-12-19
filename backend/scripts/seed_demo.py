@@ -31,7 +31,12 @@ from app.models import (
     Notification,
     Organization,
     OrganizationMember,
+    SupportTicket,
+    SupportTicketMessage,
     User,
+    WorkProject,
+    WorkTask,
+    WorkUpdate,
 )
 
 ph = PasswordHasher()
@@ -76,7 +81,7 @@ async def seed_adpulse_extras(session: AsyncSession, org: Organization, demo_use
             organization_id=org.id,
             campaign_id=first_camp.id if first_camp else None,
             created_by=demo_user.id if demo_user else None,
-            name="Hero Headline Value Prop Test [Demo]",
+            name="Hero Headline Value Prop Test",
             hypothesis="Quantified time-savings headline increases click-to-trial conversion rate vs feature headline.",
             experiment_type="creative",
             primary_metric="conversion_rate",
@@ -118,8 +123,8 @@ async def seed_adpulse_extras(session: AsyncSession, org: Organization, demo_use
             organization_id=org.id,
             campaign_id=first_camp.id if first_camp else None,
             created_by=demo_user.id if demo_user else None,
-            name="Retargeting CTA Copy Test [Demo]",
-            hypothesis="Lower-friction CTA 'See Live Demo' improves conversion rate over 'Start Trial'.",
+            name="Retargeting CTA Copy Test",
+            hypothesis="Lower-friction CTA 'Explore Collection' improves conversion rate over 'Start Trial'.",
             experiment_type="creative",
             primary_metric="conversion_rate",
             status="running",
@@ -144,7 +149,7 @@ async def seed_adpulse_extras(session: AsyncSession, org: Organization, demo_use
             ExperimentVariant(
                 experiment_id=exp2.id,
                 organization_id=org.id,
-                name="Variant B: See Live Demo",
+                name="Variant B: Explore Collection",
                 is_control=False,
                 impressions=2050,
                 clicks=58,
@@ -191,13 +196,190 @@ async def seed_adpulse_extras(session: AsyncSession, org: Organization, demo_use
             ),
             Notification(
                 organization_id=org.id,
-                title="Demo Dataset Active",
-                message="Workspace is running on clearly labelled 90-day synthetic DEMO DATA.",
+                title="Workspace Analytics Synced",
+                message="90-day multi-platform performance metrics and audience cohorts are ready.",
                 severity="info",
                 category="system",
                 is_read=True,
             ),
         ])
+
+    # Idempotently seed authorized Admin user (admin@adhub.ai / AdminPass123!)
+    admin_user = await session.scalar(select(User).where(User.email == "admin@adhub.ai"))
+    if not admin_user:
+        admin_user = User(
+            email="admin@adhub.ai",
+            password_hash=ph.hash("AdminPass123!"),
+            full_name="AdPulse Platform Admin",
+            is_active=True,
+            platform_role="admin",
+            account_status="active",
+        )
+        session.add(admin_user)
+        await session.flush()
+    else:
+        admin_user.platform_role = "admin"
+        admin_user.account_status = "active"
+
+    admin_mem = await session.scalar(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == org.id,
+            OrganizationMember.user_id == admin_user.id,
+        )
+    )
+    if not admin_mem:
+        session.add(OrganizationMember(organization_id=org.id, user_id=admin_user.id, role="owner"))
+
+    # Idempotently seed WorkProject & Tasks for Client "My Work Progress"
+    existing_wp = await session.scalar(
+        select(WorkProject).where(WorkProject.organization_id == org.id)
+    )
+    if not existing_wp:
+        wp = WorkProject(
+            organization_id=org.id,
+            client_user_id=demo_user.id if demo_user else None,
+            created_by=admin_user.id,
+            name="Digital Advertising Campaign",
+            description="Full-funnel Q4 footwear growth campaign across Google Search, Instagram Reels, and Facebook.",
+            status="in_progress",
+            start_date=date.today() - timedelta(days=14),
+            expected_delivery_date=date.today() + timedelta(days=16),
+            assigned_team=["AdPulse Strategy Lead", "Performance Media Buyer", "Creative AI Specialist"],
+            is_demo=True,
+        )
+        session.add(wp)
+        await session.flush()
+        session.add_all([
+            WorkTask(
+                project_id=wp.id,
+                organization_id=org.id,
+                title="Campaign Planning",
+                description="Define Q4 conversion goals, INR budget split, and KPI benchmarks.",
+                status="completed",
+                milestone_name="Phase 1: Strategy & Creative",
+                due_date=date.today() - timedelta(days=10),
+                sort_order=1,
+            ),
+            WorkTask(
+                project_id=wp.id,
+                organization_id=org.id,
+                title="Audience Research",
+                description="Segment high-intent sneaker buyers and repeat urban commuters.",
+                status="completed",
+                milestone_name="Phase 1: Strategy & Creative",
+                due_date=date.today() - timedelta(days=7),
+                sort_order=2,
+            ),
+            WorkTask(
+                project_id=wp.id,
+                organization_id=org.id,
+                title="Ad Creative Design",
+                description="Finalize primary headlines, hooks, and Reels captions.",
+                status="completed",
+                milestone_name="Phase 1: Strategy & Creative",
+                due_date=date.today() - timedelta(days=4),
+                sort_order=3,
+            ),
+            WorkTask(
+                project_id=wp.id,
+                organization_id=org.id,
+                title="Campaign Setup",
+                description="Configure ad sets, conversion tracking tags, and UTM parameters.",
+                status="in_progress",
+                milestone_name="Phase 2: Setup & Launch",
+                due_date=date.today() + timedelta(days=3),
+                sort_order=4,
+            ),
+            WorkTask(
+                project_id=wp.id,
+                organization_id=org.id,
+                title="Audience Targeting",
+                description="Apply lookalike exclusions and regional geo-bidding.",
+                status="in_progress",
+                milestone_name="Phase 2: Setup & Launch",
+                due_date=date.today() + timedelta(days=5),
+                sort_order=5,
+            ),
+            WorkTask(
+                project_id=wp.id,
+                organization_id=org.id,
+                title="Campaign Launch",
+                description="Go live after client creative sign-off.",
+                status="pending",
+                milestone_name="Phase 2: Setup & Launch",
+                due_date=date.today() + timedelta(days=7),
+                sort_order=6,
+            ),
+            WorkTask(
+                project_id=wp.id,
+                organization_id=org.id,
+                title="Performance Analysis",
+                description="Evaluate 7-day CTR, CPA, and ROAS trends.",
+                status="pending",
+                milestone_name="Phase 3: Optimization & Reporting",
+                due_date=date.today() + timedelta(days=13),
+                sort_order=7,
+            ),
+            WorkTask(
+                project_id=wp.id,
+                organization_id=org.id,
+                title="Final Report",
+                description="Deliver executive PDF report and next-quarter scaling roadmap.",
+                status="pending",
+                milestone_name="Phase 3: Optimization & Reporting",
+                due_date=date.today() + timedelta(days=16),
+                sort_order=8,
+            ),
+        ])
+        session.add_all([
+            WorkUpdate(
+                project_id=wp.id,
+                organization_id=org.id,
+                author_id=admin_user.id,
+                update_type="task_update",
+                message="Completed Phase 1 (Campaign Planning, Audience Research, and Ad Creative Design).",
+            ),
+            WorkUpdate(
+                project_id=wp.id,
+                organization_id=org.id,
+                author_id=admin_user.id,
+                update_type="announcement",
+                message="Team is currently configuring Campaign Setup and Audience Targeting for Q4 launch.",
+            ),
+        ])
+
+    # Idempotently seed a sample SupportTicket
+    existing_ticket = await session.scalar(
+        select(SupportTicket).where(SupportTicket.organization_id == org.id)
+    )
+    if not existing_ticket and demo_user:
+        t = SupportTicket(
+            organization_id=org.id,
+            user_id=demo_user.id,
+            subject="Request Q4 Instagram Reels Creative Review",
+            category="campaign_issue",
+            priority="medium",
+            status="in_progress",
+        )
+        session.add(t)
+        await session.flush()
+        session.add_all([
+            SupportTicketMessage(
+                ticket_id=t.id,
+                organization_id=org.id,
+                sender_id=demo_user.id,
+                sender_role="client",
+                message="Could the team confirm when the updated Reels variations will be uploaded for review?",
+            ),
+            SupportTicketMessage(
+                ticket_id=t.id,
+                organization_id=org.id,
+                sender_id=admin_user.id,
+                sender_role="admin",
+                message="Our creative specialist is finalizing them alongside Audience Targeting and will upload them to My Work Progress shortly.",
+            ),
+        ])
+
     await session.commit()
 
 
@@ -223,7 +405,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         await session.flush()
 
     org = Organization(
-        name="UrbanStep Shoes India (Demo)",
+        name="UrbanStep Shoes India",
         slug="urbanstep-shoes",
         industry="E-Commerce Footwear & Apparel",
         default_currency="INR",
@@ -267,7 +449,7 @@ async def seed_urbanstep_for_org(
 
     campaign_specs = [
         {
-            "name": "TrailRun Pro Sneakers — Google Search [Demo]",
+            "name": "TrailRun Pro Sneakers — Google Search",
             "product_or_service": "UrbanStep TrailRun Pro",
             "platform": "google",
             "objective": "conversions",
@@ -286,7 +468,7 @@ async def seed_urbanstep_for_org(
             "aov": 3499.0,
         },
         {
-            "name": "AirStride Drop — Instagram Reels [Demo]",
+            "name": "AirStride Drop — Instagram Reels",
             "product_or_service": "UrbanStep AirStride Knit",
             "platform": "instagram",
             "objective": "conversions",
@@ -305,7 +487,7 @@ async def seed_urbanstep_for_org(
             "aov": 2799.0,
         },
         {
-            "name": "Cart Abandonment Retargeting — Facebook [Demo]",
+            "name": "Cart Abandonment Retargeting — Facebook",
             "product_or_service": "UrbanStep All-Weather Collection",
             "platform": "facebook",
             "objective": "conversions",
@@ -324,7 +506,7 @@ async def seed_urbanstep_for_org(
             "aov": 3699.0,
         },
         {
-            "name": "Summer Streetwear Carousel — Facebook [Demo]",
+            "name": "Summer Streetwear Carousel — Facebook",
             "product_or_service": "UrbanStep Classic Low-Top",
             "platform": "facebook",
             "objective": "traffic",
@@ -335,7 +517,7 @@ async def seed_urbanstep_for_org(
             "daily_budget": Decimal("3700.0000"),
             "target_cpa": Decimal("850.0000"),
             "target_roas": Decimal("2.8000"),
-            "status": "active",
+            "status": "paused",
             "base_impr": 28000,
             "base_ctr": 0.018,
             "base_cvr": 0.024,
@@ -343,7 +525,7 @@ async def seed_urbanstep_for_org(
             "aov": 2499.0,
         },
         {
-            "name": "Broad Footwear Display Awareness [Demo]",
+            "name": "Broad Footwear Display Awareness",
             "product_or_service": "UrbanStep Brand Awareness",
             "platform": "google",
             "objective": "awareness",
@@ -354,12 +536,31 @@ async def seed_urbanstep_for_org(
             "daily_budget": Decimal("2400.0000"),
             "target_cpa": Decimal("900.0000"),
             "target_roas": Decimal("2.4000"),
-            "status": "active",
+            "status": "completed",
             "base_impr": 36000,
             "base_ctr": 0.0038,
             "base_cvr": 0.004,
             "base_cpc": 13.5,
             "aov": 1899.0,
+        },
+        {
+            "name": "Monsoon Marathon Pre-Launch — Instagram",
+            "product_or_service": "UrbanStep AeroGrip Runner",
+            "platform": "instagram",
+            "objective": "conversions",
+            "description": "Scheduled Q4 pre-launch campaign for waterproof marathon trainers.",
+            "target_audience": "Marathon & Trail Runners",
+            "target_location": "Mumbai, Pune, Bengaluru",
+            "total_budget": Decimal("180000.0000"),
+            "daily_budget": Decimal("3000.0000"),
+            "target_cpa": Decimal("620.0000"),
+            "target_roas": Decimal("4.1000"),
+            "status": "draft",
+            "base_impr": 9000,
+            "base_ctr": 0.031,
+            "base_cvr": 0.044,
+            "base_cpc": 4.5,
+            "aov": 3299.0,
         },
     ]
 
@@ -483,7 +684,7 @@ async def seed_urbanstep_for_org(
     aud_dataset = AudienceDataset(
         organization_id=org.id,
         created_by=actor_id,
-        name="UrbanStep Shopper Behavioral Cohort (Demo)",
+        name="UrbanStep Shopper Behavioral Cohort",
         row_count=240,
         feature_columns=[
             "visit_frequency",

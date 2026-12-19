@@ -19,9 +19,11 @@ from app.core.security import (
 )
 from app.models.auth import Organization, OrganizationMember, RefreshToken, User
 from app.schemas.auth import (
+    ChangePasswordRequest,
     LoginRequest,
     LogoutRequest,
     OrganizationSummary,
+    ProfileUpdateRequest,
     RefreshRequest,
     RegisterRequest,
     TokenPairResponse,
@@ -66,6 +68,8 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
         password_hash=hash_password(payload.password),
         full_name=payload.full_name,
         is_active=True,
+        platform_role="client",
+        account_status="active",
     )
     db.add(user)
     await db.flush()
@@ -99,6 +103,11 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> To
     user = await db.scalar(select(User).where(User.email == payload.email.lower(), User.is_active.is_(True)))
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    if user.account_status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is suspended. Please contact Customer Support.",
+        )
 
     tokens = await _issue_token_pair(db, user)
     await log_audit_event(
@@ -200,5 +209,48 @@ async def get_me(
         email=current_user.email,
         full_name=current_user.full_name,
         is_active=current_user.is_active,
+        platform_role=current_user.platform_role,
+        account_status=current_user.account_status,
         organizations=orgs,
     )
+
+
+@router.patch("/profile", response_model=UserMeResponse)
+async def update_profile(
+    payload: ProfileUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserMeResponse:
+    current_user.full_name = payload.full_name.strip()
+    await log_audit_event(
+        db,
+        action="profile_updated",
+        resource_type="user",
+        user_id=current_user.id,
+        resource_id=str(current_user.id),
+    )
+    await db.commit()
+    await db.refresh(current_user)
+    return await get_me(current_user=current_user, db=db)
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    current_user.password_hash = hash_password(payload.new_password)
+    await log_audit_event(
+        db,
+        action="password_changed",
+        resource_type="user",
+        user_id=current_user.id,
+        resource_id=str(current_user.id),
+    )
+    await db.commit()

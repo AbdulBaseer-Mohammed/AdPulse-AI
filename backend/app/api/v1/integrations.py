@@ -2,16 +2,22 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import log_audit_event
 from app.core.database import get_db
 from app.core.deps import OrgContext, get_org_context, require_roles
 from app.integrations.ad_platforms import GoogleAdsAdapter, MetaAdsAdapter
-from app.models.intelligence import AdPlatformConnection
+from app.models import (
+    AdPlatformConnection,
+    AudienceDataset,
+    Campaign,
+    Experiment,
+    WorkProject,
+)
 from scripts.seed_demo import seed_urbanstep_for_org
 
 router = APIRouter(prefix="/integrations", tags=["Integrations"])
@@ -62,12 +68,41 @@ async def list_integrations(
     return results
 
 
+@router.post("/generate-data")
 @router.post("/seed-demo")
 async def trigger_demo_seed(
+    reset: bool = Query(default=False),
     ctx: OrgContext = Depends(require_roles("owner", "admin", "analyst")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    # Also ensure demo connections are marked 'demo' (never fake 'connected')
+    """Populate or safely regenerate AI workspace data (preserving internal is_demo provenance)."""
+    if reset:
+        await db.execute(
+            delete(Campaign).where(
+                Campaign.organization_id == ctx.organization.id,
+                Campaign.is_demo.is_(True),
+            )
+        )
+        await db.execute(
+            delete(Experiment).where(
+                Experiment.organization_id == ctx.organization.id,
+                Experiment.is_demo.is_(True),
+            )
+        )
+        await db.execute(
+            delete(WorkProject).where(
+                WorkProject.organization_id == ctx.organization.id,
+                WorkProject.is_demo.is_(True),
+            )
+        )
+        await db.execute(
+            delete(AudienceDataset).where(
+                AudienceDataset.organization_id == ctx.organization.id,
+                AudienceDataset.is_demo.is_(True),
+            )
+        )
+        await db.flush()
+
     for plat in ADAPTERS:
         conn = await db.scalar(
             select(AdPlatformConnection).where(
@@ -80,18 +115,23 @@ async def trigger_demo_seed(
                 organization_id=ctx.organization.id,
                 platform=plat,
                 status="demo",
-                metadata_json={"mode": "synthetic_demo"},
+                metadata_json={"mode": "generated_workspace"},
                 last_synced_at=datetime.now(timezone.utc),
             )
             db.add(conn)
     created = await seed_urbanstep_for_org(db, ctx.organization, ctx.user)
     await log_audit_event(
         db,
-        action="demo_mode_seeded",
+        action="ai_workspace_generated",
         resource_type="integration",
         organization_id=ctx.organization.id,
         user_id=ctx.user.id,
-        details={"campaigns_created": created},
+        details={"campaigns_created": created, "reset": reset},
     )
     await db.commit()
-    return {"status": "ok", "campaigns_created": created, "currency": ctx.organization.default_currency}
+    return {
+        "status": "ok",
+        "campaigns_created": created,
+        "currency": ctx.organization.default_currency,
+        "data_origin": "generated",
+    }

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +48,20 @@ class ImportBatchResponse(BaseModel):
     completed_at: datetime | None
 
     model_config = {"from_attributes": True}
+
+
+@router.get("/template")
+async def download_csv_template() -> StreamingResponse:
+    """Provide a downloadable CSV template compatible with AdPulse & Meta Ads Manager exports."""
+    template = (
+        "campaign_name,platform,date,impressions,reach,clicks,spend,conversions,conversion_value,currency\n"
+        "Monsoon Footwear Search,meta_ads,2026-12-01,25000,19500,620,1850.00,24,14400.00,INR\n"
+    )
+    return StreamingResponse(
+        iter([template]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="adpulse_campaign_template.csv"'},
+    )
 
 
 @router.post("/preview")

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, Plug, Sparkles, Upload } from "lucide-react";
-import { apiFetch } from "../services/api";
+import { Database, Download, Plug, Sparkles, Upload } from "lucide-react";
+import { apiFetch, getStoredAccessToken, getStoredOrgId } from "../services/api";
 import type { IntegrationItem } from "../types/api";
 
 interface PreviewResponse {
@@ -18,6 +18,7 @@ interface ImportBatchItem {
   total_rows: number;
   success_rows: number;
   failed_rows: number;
+  error_report?: Array<{ row: number; error: string }> | Record<string, unknown>;
   created_at: string;
 }
 
@@ -45,16 +46,91 @@ export const IntegrationsPage: React.FC = () => {
     queryFn: () => apiFetch<IntegrationItem[]>("/integrations"),
   });
 
+  const metaStatusQ = useQuery({
+    queryKey: ["meta-status"],
+    queryFn: () =>
+      apiFetch<{
+        config: { configured: boolean; graph_api_version: string; redirect_uri: string };
+        status: string;
+        config_status?: string;
+        connection_state?: string;
+        connection_state_label?: string;
+        connected_account_name?: string | null;
+        ad_account_id?: string | null;
+        currency?: string | null;
+        timezone?: string | null;
+        last_synced_at?: string | null;
+        last_error?: string | null;
+      }>("/meta/status"),
+  });
+
+  const metaAccountsQ = useQuery({
+    queryKey: ["meta-accounts"],
+    enabled: metaStatusQ.data?.status === "connected",
+    queryFn: () =>
+      apiFetch<
+        Array<{
+          ad_account_id: string;
+          account_name: string;
+          currency: string;
+          timezone_name: string;
+          is_selected: boolean;
+        }>
+      >("/meta/accounts"),
+  });
+
+  const [metaMsg, setMetaMsg] = useState<string | null>(null);
+  const [genMsg, setGenMsg] = useState<string | null>(null);
+
+  const connectMetaMut = useMutation({
+    mutationFn: () =>
+      apiFetch<{ authorization_url: string }>("/meta/oauth/initiate", {
+        method: "POST",
+        body: JSON.stringify({ include_management_scopes: true }),
+      }),
+    onSuccess: (res) => {
+      window.location.href = res.authorization_url;
+    },
+    onError: (err) => setMetaMsg((err as Error).message),
+  });
+
+  const disconnectMetaMut = useMutation({
+    mutationFn: () => apiFetch("/meta/disconnect", { method: "POST" }),
+    onSuccess: () => {
+      setMetaMsg("Meta account disconnected cleanly.");
+      qc.invalidateQueries({ queryKey: ["meta-status"] });
+      qc.invalidateQueries({ queryKey: ["integrations"] });
+    },
+  });
+
+  const selectAccountMut = useMutation({
+    mutationFn: (id: string) => apiFetch(`/meta/accounts/${id}/select`, { method: "POST" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["meta-status"] });
+      qc.invalidateQueries({ queryKey: ["meta-accounts"] });
+    },
+  });
+
   const batchesQ = useQuery({
     queryKey: ["import-batches"],
     queryFn: () => apiFetch<ImportBatchItem[]>("/imports"),
   });
 
   const seedMut = useMutation({
-    mutationFn: () => apiFetch("/integrations/seed-demo", { method: "POST" }),
-    onSuccess: () => {
+    mutationFn: (reset: boolean = false) =>
+      apiFetch<{ status: string; campaigns_created: number; message?: string }>(
+        `/integrations/generate-data?reset=${reset}`,
+        { method: "POST" }
+      ),
+    onSuccess: (res) => {
+      setGenMsg(
+        res.status === "already_seeded"
+          ? "AI workspace data is already populated. Click Regenerate Workspace to refresh."
+          : `Generated realistic AI workspace (${res.campaigns_created} campaigns & analytics).`
+      );
       qc.invalidateQueries();
     },
+    onError: (err) => setGenMsg((err as Error).message),
   });
 
   const previewMut = useMutation({
@@ -94,17 +170,136 @@ export const IntegrationsPage: React.FC = () => {
             Integrations & CSV Data Import
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Connect via CSV import, Demo Mode, or configure Google Ads / Meta Ads OAuth adapters.
+            Connect via CSV import, AI Workspace Data Generation, or configure Google Ads / Meta Ads OAuth adapters.
           </p>
         </div>
-        <button
-          onClick={() => seedMut.mutate()}
-          disabled={seedMut.isPending}
-          className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
-        >
-          <Sparkles className="h-4 w-4" />
-          {seedMut.isPending ? "Seeding..." : "Seed 90-Day Demo Data"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => seedMut.mutate(false)}
+            disabled={seedMut.isPending}
+            className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            <Sparkles className="h-4 w-4" />
+            {seedMut.isPending ? "Generating..." : "Generate AI Data"}
+          </button>
+          <button
+            onClick={() => seedMut.mutate(true)}
+            disabled={seedMut.isPending}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            Regenerate Workspace
+          </button>
+        </div>
+      </div>
+
+      {genMsg && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+          {genMsg}
+        </div>
+      )}
+
+      {/* Meta Marketing API (Facebook & Instagram) OAuth Card */}
+      <div className="rounded-xl border border-blue-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-xs font-extrabold text-white">
+                M
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Meta Ads (Facebook & Instagram) — Official Graph API {metaStatusQ.data?.config?.graph_api_version || "v27.0"}
+                </h2>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-700">
+                    {(metaStatusQ.data?.config_status || "credentials_missing").replace("_", " ")}
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    {metaStatusQ.data?.connection_state_label || "Not Connected"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {metaStatusQ.data?.status === "connected" ? (
+              <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                  <span className="text-slate-400">Account:</span>{" "}
+                  <strong>{metaStatusQ.data.connected_account_name || "Connected"}</strong>
+                </div>
+                <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                  <span className="text-slate-400">Ad Account ID:</span>{" "}
+                  <strong>{metaStatusQ.data.ad_account_id || "—"}</strong>
+                </div>
+                <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                  <span className="text-slate-400">Currency / TZ:</span>{" "}
+                  <strong>
+                    {metaStatusQ.data.currency || "—"} / {metaStatusQ.data.timezone || "—"}
+                  </strong>
+                </div>
+                <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                  <span className="text-slate-400">Last Sync:</span>{" "}
+                  <strong>
+                    {metaStatusQ.data.last_synced_at
+                      ? new Date(metaStatusQ.data.last_synced_at).toLocaleString()
+                      : "Pending"}
+                  </strong>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                {metaStatusQ.data?.config?.configured
+                  ? "Ready to connect your Facebook / Instagram advertising account."
+                  : "Live Meta Ads integration is optional and inactive until Meta credentials are configured."}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {metaStatusQ.data?.status === "connected" ? (
+              <>
+                <button
+                  onClick={() => connectMetaMut.mutate()}
+                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  Reconnect Account
+                </button>
+                <button
+                  onClick={() => disconnectMetaMut.mutate()}
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                >
+                  Disconnect
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => connectMetaMut.mutate()}
+                disabled={connectMetaMut.isPending}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {connectMetaMut.isPending ? "Redirecting..." : "Connect Meta Account"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {(metaAccountsQ.data || []).length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
+            <span className="font-semibold text-slate-600 dark:text-slate-300">Active Ad Account:</span>
+            <select
+              value={metaStatusQ.data?.ad_account_id || ""}
+              onChange={(e) => selectAccountMut.mutate(e.target.value)}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 dark:border-slate-700 dark:bg-slate-800"
+            >
+              {metaAccountsQ.data!.map((a) => (
+                <option key={a.ad_account_id} value={a.ad_account_id}>
+                  {a.account_name} ({a.ad_account_id} · {a.currency})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {metaMsg && <p className="mt-2 text-xs text-red-600">{metaMsg}</p>}
       </div>
 
       {/* Platform Adapters */}
@@ -143,10 +338,42 @@ export const IntegrationsPage: React.FC = () => {
 
       {/* CSV Import Wizard */}
       <div className="rounded-xl border border-blue-100 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-white">
-          <Upload className="h-4 w-4 text-indigo-600" />
-          CSV Campaign Metrics Import
-        </h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Upload className="h-4 w-4 text-indigo-600" />
+            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              CSV Campaign Metrics Import
+            </h2>
+            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+              CSV Data (Not Live API Data)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const base = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
+              const res = await fetch(`${base}/imports/template`, {
+                headers: {
+                  ...(getStoredAccessToken() ? { Authorization: `Bearer ${getStoredAccessToken()}` } : {}),
+                  ...(getStoredOrgId() ? { "X-Organization-Id": getStoredOrgId()! } : {}),
+                },
+              });
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "adpulse_campaign_template.csv";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+          >
+            <Download className="h-3.5 w-3.5" /> Download CSV Template
+          </button>
+        </div>
+        <p className="mb-3 text-xs text-slate-500">
+          Supports standard AdPulse CSVs and Meta Ads Manager exported campaign reports (auto-maps Campaign Name, Reporting Starts, Amount Spent, Link Clicks, Results).
+        </p>
         <div className="flex flex-wrap items-center gap-3">
           <input
             type="file"
@@ -248,7 +475,14 @@ export const IntegrationsPage: React.FC = () => {
                   <td className="py-2 uppercase">{b.status}</td>
                   <td className="py-2">{b.total_rows}</td>
                   <td className="py-2 text-emerald-600">{b.success_rows}</td>
-                  <td className="py-2 text-amber-600">{b.failed_rows}</td>
+                  <td className="py-2 text-amber-600">
+                    {b.failed_rows}
+                    {Array.isArray(b.error_report) && b.error_report.length > 0 && (
+                      <span className="ml-1 text-[10px] text-red-500">
+                        ({b.error_report[0].error})
+                      </span>
+                    )}
+                  </td>
                   <td className="py-2 text-slate-400">
                     {new Date(b.created_at).toLocaleString()}
                   </td>

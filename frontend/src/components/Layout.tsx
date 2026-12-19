@@ -10,7 +10,10 @@ import {
   Compass,
   FileText,
   FlaskConical,
+  FolderKanban,
+  Headphones,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Megaphone,
   Menu,
@@ -18,6 +21,7 @@ import {
   Plug,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   Users,
@@ -28,20 +32,38 @@ import { useAuth } from "../context/AuthContext";
 import { useDateRange, type DateRangePreset } from "../context/DateRangeContext";
 import { useTheme } from "../context/ThemeContext";
 import { apiFetch } from "../services/api";
+import { SupportModal } from "./SupportModal";
 
-const NAV_ITEMS = [
+const CLIENT_NAV_ITEMS = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/campaigns", label: "Campaigns", icon: Megaphone },
-  { to: "/analytics", label: "Analytics", icon: BarChart2 },
+  { to: "/campaign-builder", label: "Campaign Builder", icon: Sparkles },
+  { to: "/analytics", label: "Live Analytics", icon: BarChart2 },
   { to: "/copilot", label: "AI Copilot", icon: Bot },
-  { to: "/creative-studio", label: "AI Creative Studio", icon: Sparkles },
+  { to: "/creative-studio", label: "AI Ad Creator", icon: Sparkles },
   { to: "/audience", label: "Audience Insights", icon: Users },
   { to: "/experiments", label: "Experiments", icon: FlaskConical },
   { to: "/budget-alerts", label: "Budget Optimization", icon: Wallet },
   { to: "/competitors", label: "Competitor Intel", icon: Compass },
+  { to: "/work-progress", label: "My Work Progress", icon: FolderKanban },
   { to: "/reports", label: "Reports", icon: FileText },
-  { to: "/integrations", label: "Integrations", icon: Plug },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/support", label: "Support & Care", icon: LifeBuoy },
+  { to: "/integrations", label: "Advertising Integrations", icon: Plug },
+  { to: "/settings", label: "Account & Settings", icon: Settings },
+];
+
+const ADMIN_NAV_ITEMS = [
+  { to: "/admin", label: "Admin Dashboard", icon: ShieldCheck },
+  { to: "/admin/clients", label: "Client Management", icon: Users },
+  { to: "/admin/work", label: "Work Management", icon: FolderKanban },
+  { to: "/admin/tickets", label: "Support Tickets", icon: LifeBuoy },
+  { to: "/admin/meta", label: "Ad Platform Management", icon: Plug },
+  { to: "/admin/diagnostics", label: "Data Diagnostics", icon: Compass },
+  { to: "/campaigns", label: "Campaign Management", icon: Megaphone },
+  { to: "/analytics", label: "Platform Analytics", icon: BarChart2 },
+  { to: "/copilot", label: "AI Copilot", icon: Bot },
+  { to: "/reports", label: "Reports", icon: FileText },
+  { to: "/settings", label: "Admin Settings", icon: Settings },
 ];
 
 interface NotificationItem {
@@ -62,6 +84,7 @@ export const Layout: React.FC = () => {
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
 
   const notifsQ = useQuery({
@@ -82,6 +105,8 @@ export const Layout: React.FC = () => {
   };
 
   const unread = notifsQ.data?.unread_count || 0;
+  const isAdmin = user?.platform_role === "admin";
+  const navItems = isAdmin ? ADMIN_NAV_ITEMS : CLIENT_NAV_ITEMS;
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -109,7 +134,7 @@ export const Layout: React.FC = () => {
                 AdPulse AI
               </p>
               <p className="mt-0.5 text-[10px] font-medium uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                Campaign Intelligence
+                {isAdmin ? "Admin Mode" : "Client Mode"}
               </p>
             </div>
           </div>
@@ -122,11 +147,11 @@ export const Layout: React.FC = () => {
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          {navItems.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
-              end={to === "/"}
+              end={to === "/" || to === "/admin"}
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition ${
@@ -142,7 +167,18 @@ export const Layout: React.FC = () => {
           ))}
         </nav>
 
-        <div className="border-t border-slate-200 p-4 dark:border-slate-800">
+        <div className="space-y-2 border-t border-slate-200 p-4 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setSupportOpen(true);
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-900/60 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-950"
+          >
+            <Headphones className="h-3.5 w-3.5" />
+            Customer Care
+          </button>
           <button
             onClick={logout}
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
@@ -271,6 +307,16 @@ export const Layout: React.FC = () => {
               )}
             </div>
 
+            {/* Contact Support */}
+            <button
+              type="button"
+              onClick={() => setSupportOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-900/60 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-950"
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Contact Support</span>
+            </button>
+
             {/* Theme Toggle */}
             <button
               onClick={toggleTheme}
@@ -302,6 +348,8 @@ export const Layout: React.FC = () => {
           </div>
         </main>
       </div>
+
+      <SupportModal open={supportOpen} onClose={() => setSupportOpen(false)} />
     </div>
   );
 };
