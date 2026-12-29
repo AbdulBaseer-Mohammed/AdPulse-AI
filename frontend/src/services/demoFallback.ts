@@ -448,14 +448,14 @@ function computeOverview(state: DemoState, platformFilter?: string | null) {
 
 function buildTrends(granularity: string, days = 30) {
   const count = granularity === "monthly" ? 3 : Math.min(days, 30);
-  const series = [];
+  const points = [];
   for (let i = count - 1; i >= 0; i--) {
     const label = granularity === "monthly" ? `2026-${String(12 - i).padStart(2, "0")}` : isoDateOffset(i);
     const wave = 0.85 + ((i * 7) % 10) * 0.035;
     const mult = granularity === "monthly" ? 12 : 1;
     const spend = Math.round(17500 * wave * mult);
     const convVal = Math.round(spend * (21 + (i % 5)));
-    series.push({
+    points.push({
       period: label,
       impressions: Math.round(150000 * wave * mult),
       clicks: Math.round(3200 * wave * mult),
@@ -467,7 +467,7 @@ function buildTrends(granularity: string, days = 30) {
       roas: Number((convVal / spend).toFixed(2)),
     });
   }
-  return { granularity, series };
+  return { granularity, points };
 }
 
 export async function demoApiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -654,7 +654,7 @@ export async function demoApiFetch<T>(path: string, options: RequestInit = {}): 
           cpa: safeDiv(c.spend, c.conversions),
           roas: safeDiv(c.conversion_value, c.spend),
         },
-        daily_metrics: buildTrends("daily", 14).series,
+        daily_metrics: buildTrends("daily", 14).points,
       } as T;
     }
   }
@@ -712,8 +712,14 @@ export async function demoApiFetch<T>(path: string, options: RequestInit = {}): 
       mode_label: "Frontend Demo Fallback Mode",
     } as T;
   }
-  if (pathname === "/assistant/conversations") {
+  if (pathname === "/assistant/conversations" && method === "GET") {
     return state.conversations as T;
+  }
+  if (pathname.startsWith("/assistant/conversations/") && method === "DELETE") {
+    const cid = pathname.split("/").pop();
+    state.conversations = state.conversations.filter((c) => c.id !== cid);
+    saveState(state);
+    return undefined as T;
   }
   if (pathname === "/assistant/chat" && method === "POST") {
     const q = String(body.message || "");
@@ -741,8 +747,23 @@ export async function demoApiFetch<T>(path: string, options: RequestInit = {}): 
   }
 
   // AI Ad Creator
-  if (pathname === "/ad-studio" && method === "GET") {
+  if ((pathname === "/ad-studio" || pathname === "/ad-studio/creatives") && method === "GET") {
     return state.creatives as T;
+  }
+  if (pathname.startsWith("/ad-studio/creatives/") && method === "PATCH") {
+    const cid = pathname.split("/").pop();
+    const idx = state.creatives.findIndex((c) => c.id === cid);
+    if (idx >= 0) {
+      state.creatives[idx] = { ...state.creatives[idx], ...body };
+      saveState(state);
+      return state.creatives[idx] as T;
+    }
+  }
+  if (pathname.startsWith("/ad-studio/creatives/") && method === "DELETE") {
+    const cid = pathname.split("/").pop();
+    state.creatives = state.creatives.filter((c) => c.id !== cid);
+    saveState(state);
+    return undefined as T;
   }
   if (pathname === "/ad-studio/generate" && method === "POST") {
     const product = String(body.product || "UrbanStep Footwear");
@@ -786,64 +807,162 @@ export async function demoApiFetch<T>(path: string, options: RequestInit = {}): 
   }
 
   // Audience, Experiments, Optimization, Competitors, Work Progress, Reports, Support, Notifications, Admin
-  if (pathname === "/audience/overview" || pathname === "/audience/datasets") {
+  if (pathname === "/audience/overview" || pathname === "/audience/datasets" || pathname.startsWith("/audience/cluster")) {
     const dataset = {
       id: "aud-1",
       name: "UrbanStep Behavioral Cohorts (Sample)",
-      record_count: 240,
+      row_count: 240,
+      silhouette_score: 0.64,
       is_demo: true,
       created_at: new Date().toISOString(),
       segments: [
-        { id: "seg-1", label: "High-Intent Repeat Runners", size: 84, avg_ctr: 3.4, conversion_rate: 6.2, summary: "Frequent search visitors with high repeat purchase rate.", recommendation: "Prioritize Search & Retargeting offers." },
-        { id: "seg-2", label: "Reels Discovery Shoppers", size: 96, avg_ctr: 2.3, conversion_rate: 3.8, summary: "Engages with short-form sneaker drop videos.", recommendation: "Use 15s vertical video creatives with clear CTA." },
-        { id: "seg-3", label: "Price-Sensitive Browsers", size: 60, avg_ctr: 1.4, conversion_rate: 1.9, summary: "High bounce rate unless offered bundle discounts.", recommendation: "Test festive bundle promotions." },
+        { id: "seg-1", cluster_index: 0, label: "High-Intent Repeat Runners", size: 84, profile_summary: "Frequent search visitors with high repeat purchase rate.", metrics_summary: { avg_ctr: 3.4, conversion_rate: 6.2, avg_spend: 420 }, recommended_action: "Prioritize Search & Retargeting offers." },
+        { id: "seg-2", cluster_index: 1, label: "Reels Discovery Shoppers", size: 96, profile_summary: "Engages with short-form sneaker drop videos.", metrics_summary: { avg_ctr: 2.3, conversion_rate: 3.8, avg_spend: 290 }, recommended_action: "Use 15s vertical video creatives with clear CTA." },
+        { id: "seg-3", cluster_index: 2, label: "Price-Sensitive Browsers", size: 60, profile_summary: "High bounce rate unless offered bundle discounts.", metrics_summary: { avg_ctr: 1.4, conversion_rate: 1.9, avg_spend: 180 }, recommended_action: "Test festive bundle promotions." },
       ],
     };
-    return (pathname === "/audience/datasets" ? [dataset] : { total_audience: 240, active_users: 192, engagement_rate: 4.8, growth_pct: 12.4, datasets: [dataset] }) as T;
+    const trend = buildTrends("daily", 14).points.map((p) => ({
+      date: p.period,
+      reach: Math.round(p.impressions * 0.8),
+      active_users: Math.round(p.clicks * 2.1),
+      conversions: p.conversions,
+    }));
+    return (
+      pathname === "/audience/datasets"
+        ? [dataset]
+        : {
+            kpis: {
+              total_audience: 240,
+              active_users: 192,
+              engagement_rate: 4.8,
+              audience_growth_pct: 12.4,
+              has_demo_data: true,
+              has_imported_data: false,
+            },
+            reach_trend: trend,
+            active_dataset: dataset,
+          }
+    ) as T;
   }
-  if (pathname === "/experiments") {
-    return [
-      {
-        id: "exp-1",
-        name: "TrailRun Headline Test (Sample)",
-        objective: "conversions",
-        status: "completed",
-        is_demo: true,
-        p_value: 0.012,
-        confidence_level: 98.8,
-        is_significant: true,
-        winner_name: "Variant B — Monsoon Grip Focus",
-        variants: [
-          { id: "v-a", name: "Variant A — Generic Comfort", impressions: 45000, clicks: 990, conversions: 42, spend: 18000, revenue: 126000, ctr: 2.2, cpc: 18.18, conversion_rate: 4.24, cpa: 428.57, roas: 7.0 },
-          { id: "v-b", name: "Variant B — Monsoon Grip Focus", impressions: 45000, clicks: 1215, conversions: 71, spend: 18000, revenue: 213000, ctr: 2.7, cpc: 14.81, conversion_rate: 5.84, cpa: 253.52, roas: 11.83 },
-        ],
+  if (pathname === "/experiments" || pathname.startsWith("/experiments/")) {
+    const exp = {
+      id: "exp-1",
+      name: String(body.name || "TrailRun Headline Test (Sample)"),
+      hypothesis: String(body.hypothesis || "Monsoon traction messaging improves checkout conversion rate."),
+      objective: "conversions",
+      primary_metric: "conversion_rate",
+      status: String(body.status || "completed"),
+      start_date: isoDateOffset(14),
+      end_date: isoDateOffset(0),
+      budget: 36000,
+      is_demo: true,
+      p_value: 0.012,
+      confidence_level: 98.8,
+      is_significant: true,
+      winner_variant_id: "v-b",
+      winner_name: "Variant B — Monsoon Grip Focus",
+      summary_note: "Statistically significant lift at 98.8% confidence.",
+      variants: [
+        { id: "v-a", name: "Variant A (Control)", impressions: 45000, clicks: 990, conversions: 42, spend: 18000, revenue: 126000, ctr: 2.2, cpc: 18.18, conversion_rate: 4.24, cpa: 428.57, roas: 7.0 },
+        { id: "v-b", name: "Variant B (Challenger)", impressions: 45000, clicks: 1215, conversions: 71, spend: 18000, revenue: 213000, ctr: 2.7, cpc: 14.81, conversion_rate: 5.84, cpa: 253.52, roas: 11.83 },
+      ],
+    };
+    return (pathname === "/experiments" && method === "GET" ? [exp] : exp) as T;
+  }
+  if (pathname === "/budgets/pacing") {
+    const ov = computeOverview(state);
+    return {
+      summary: {
+        total_budget: ov.budget_utilization.total_budget,
+        total_spend: ov.budget_utilization.total_spent,
+        remaining_budget: Math.max(0, ov.budget_utilization.total_budget - ov.budget_utilization.total_spent),
+        utilization_pct: ov.budget_utilization.utilization_pct,
+        overspending_count: 1,
+        underspending_count: 1,
       },
-    ] as T;
+      default_threshold: { warning_pct: 80, critical_pct: 95 },
+      campaigns: state.campaigns.map((c) => ({
+        campaign_id: c.id,
+        name: c.name,
+        platform: c.platform,
+        total_budget: c.total_budget,
+        daily_budget: c.daily_budget,
+        actual_spend: c.spend,
+        planned_spend: Math.round(c.total_budget * 0.85),
+        remaining_budget: Math.max(0, c.total_budget - c.spend),
+        utilization_pct: safeDiv(c.spend * 100, c.total_budget),
+        pacing_index: c.spend > 0 ? 1.04 : 0,
+        pace_status: c.spend > c.total_budget * 0.9 ? "overspending" : c.spend > 0 ? "on_track" : "underspending",
+        ctr: safeDiv(c.clicks * 100, c.impressions),
+        cpa: safeDiv(c.spend, c.conversions),
+        conversion_rate: safeDiv(c.conversions * 100, c.clicks),
+        roas: safeDiv(c.conversion_value, c.spend),
+      })),
+    } as T;
   }
-  if (pathname === "/optimization/recommendations" || pathname === "/budgets/recommendations") {
+  if (pathname === "/budgets/recommendations" || pathname === "/budgets/recommendations/generate") {
     return [
       {
         id: "rec-1",
         campaign_id: "camp-1",
         campaign_name: "TrailRun Pro Sneakers — Google Search",
-        problem: "High ROAS campaign nearing daily budget cap",
-        suggested_action: "Increase daily budget by 15% (₹5,000 → ₹5,750)",
-        priority: "high",
-        status: "pending",
-        explanation: "Consistent 34.9x ROAS with strong impression share opportunity.",
+        action_type: "increase",
         current_budget: 5000,
         recommended_budget: 5750,
+        reason: "High ROAS (34.9x) with strong impression share headroom.",
+        priority: "high",
+        status: "pending",
+        metrics: { roas: 34.9, cpa: 103.15, ctr: 2.88, conversion_rate: 4.18 },
       },
     ] as T;
   }
-  if (pathname === "/budgets/alerts" || pathname === "/budgets/overview") {
-    return { total_allocated: 1800000, total_spent: 1580528, remaining: 219472, alerts: [], thresholds: [] } as T;
+  if (pathname === "/optimization/recommendations" || pathname === "/optimization/analyze") {
+    return [
+      {
+        id: "opt-1",
+        campaign_id: "camp-1",
+        problem: "High ROAS campaign nearing daily budget cap",
+        evidence: { roas: 34.9, spend: 425000 },
+        explanation: "TrailRun Pro Sneakers (Google Search) consistently outperforms target ROAS.",
+        suggested_action: "Increase daily budget by 15% (₹5,000 → ₹5,750)",
+        priority: "high",
+        confidence_note: "Based on 90-day aggregate performance",
+        status: "pending",
+      },
+    ] as T;
+  }
+  if (pathname === "/predictions") {
+    return {
+      predictions: buildTrends("daily", 7).points.map((p, idx) => ({
+        id: `pred-${idx}`,
+        forecast_date: isoDateOffset(-(idx + 1)),
+        predicted_ctr: p.ctr,
+        predicted_conversions: p.conversions,
+        predicted_roas: p.roas,
+        is_baseline_fallback: true,
+      })),
+      model_runs: [
+        { id: "mr-1", model_name: "RidgeTrendForecaster", version: "1.0", metrics: { r2: 0.84, mae: 12.4 }, trained_at: new Date().toISOString() },
+      ],
+    } as T;
   }
   if (pathname === "/competitors" && method === "GET") {
     return state.competitors as T;
   }
   if (pathname === "/competitors/comparison") {
-    return { competitors: state.competitors, summary: "Sample competitor comparison view." } as T;
+    const ov = computeOverview(state);
+    return {
+      organization_kpis: ov.kpis,
+      competitor_count: state.competitors.length,
+      total_observations: state.competitors.length * 3,
+      chart_data: state.competitors.map((c, i) => ({
+        name: String(c.name || `Competitor ${i + 1}`),
+        observations: 3 + i,
+        headlines_tracked: 5 + i * 2,
+        origin: String(c.source_type || "manual"),
+      })),
+      privacy_notice: "Only user-entered or public sample observations are shown; private competitor ad spend is never fabricated.",
+    } as T;
   }
   if (pathname === "/work-progress/projects") {
     return [
@@ -859,6 +978,10 @@ export async function demoApiFetch<T>(path: string, options: RequestInit = {}): 
           { id: "wt-1", title: "Google Search Keyword Expansion", status: "done" },
           { id: "wt-2", title: "Instagram Reels Creative Refresh", status: "in_progress" },
         ],
+        updates: [
+          { id: "wu-1", note: "Search campaigns scaled by 15% with 34.9x ROAS.", created_at: new Date().toISOString() },
+        ],
+        deliverables: [],
       },
     ] as T;
   }
@@ -933,21 +1056,122 @@ export async function demoApiFetch<T>(path: string, options: RequestInit = {}): 
     ] as T;
   }
   if (pathname.startsWith("/admin/")) {
+    const ov = computeOverview(state);
     if (pathname === "/admin/overview") {
       return {
-        total_clients: 1,
-        active_campaigns: state.campaigns.filter((c) => c.status === "active").length,
-        open_tickets: state.tickets.length,
-        active_projects: 1,
+        kpis: {
+          total_clients: 1,
+          active_clients: 1,
+          suspended_clients: 0,
+          total_campaigns: state.campaigns.length,
+          active_campaigns: state.campaigns.filter((c) => c.status === "active").length,
+          pending_campaigns: state.campaigns.filter((c) => c.status === "draft").length,
+          completed_campaigns: state.campaigns.filter((c) => c.status === "completed").length,
+          total_spend: ov.kpis.spend,
+          total_revenue: ov.kpis.conversion_value,
+          blended_roas: ov.kpis.roas,
+          pending_tickets: state.tickets.length,
+          total_projects: 1,
+          overdue_projects: 0,
+        },
+        ai_status: {
+          demo_mode: true,
+          openai_model: "gpt-4.1-mini",
+          live_ai_enabled: false,
+          mode_label: "Frontend Demo Mode",
+        },
+        recent_activities: [
+          { id: "act-1", action: "workspace_initialized", details: "UrbanStep Shoes sample workspace active", created_at: new Date().toISOString() },
+        ],
       } as T;
     }
     if (pathname === "/admin/clients") {
-      return [{ id: "org-demo-1", name: state.org_name, currency: "INR", campaigns_count: state.campaigns.length }] as T;
+      return [
+        {
+          id: "org-demo-1",
+          name: state.org_name,
+          industry: "E-Commerce",
+          default_currency: "INR",
+          account_status: "active",
+          campaigns_count: state.campaigns.length,
+          total_spend: ov.kpis.spend,
+          created_at: new Date().toISOString(),
+        },
+      ] as T;
+    }
+    if (pathname === "/admin/work/projects") {
+      return [
+        {
+          id: "wp-1",
+          organization_id: "org-demo-1",
+          organization_name: state.org_name,
+          name: "Q4 Footwear Performance Sprint (Sample)",
+          status: "in_progress",
+          progress_pct: 75,
+          is_demo: true,
+          is_overdue: false,
+          tasks: [
+            { id: "wt-1", title: "Google Search Keyword Expansion", status: "done" },
+            { id: "wt-2", title: "Instagram Reels Creative Refresh", status: "in_progress" },
+          ],
+          updates: [],
+          deliverables: [],
+        },
+      ] as T;
+    }
+    if (pathname === "/admin/meta-overview") {
+      return {
+        meta_config: { configured: false, graph_api_version: "v27.0", redirect_uri: "Not configured (Frontend Demo Mode)" },
+        summary: {
+          registered_clients: 1,
+          connected_meta_workspaces: 0,
+          demo_meta_workspaces: 1,
+          disconnected_workspaces: 1,
+          total_ad_accounts: 0,
+          token_expiry_warnings: 0,
+          drafts_total: state.drafts.length,
+          drafts_paused: state.drafts.length,
+          drafts_active: 0,
+          drafts_failed: 0,
+          recent_errors_count: 0,
+        },
+        recent_errors: [],
+      } as T;
+    }
+    if (pathname === "/admin/meta-diagnostics") {
+      return {
+        app_config: {
+          configured: false,
+          graph_api_version: "v27.0",
+          redirect_uri: "Optional (Frontend Demo Mode)",
+          app_id_present: false,
+          app_secret_present: false,
+        },
+        workspaces: [
+          {
+            organization_id: "org-demo-1",
+            organization_name: state.org_name,
+            connection_status: "not_connected",
+            token_validity: "not_configured",
+            permissions_granted: [],
+            connected_accounts: [],
+            last_api_request_status: "demo_mode",
+            last_sync_status: "inactive",
+            last_sync_at: null,
+            campaigns_retrieved: 0,
+            last_error: null,
+            last_error_code: null,
+          },
+        ],
+      } as T;
     }
     if (pathname === "/admin/tickets") {
       return state.tickets as T;
     }
     return [] as T;
+  }
+  if (pathname === "/support/admin/tickets") {
+    return state.tickets as T;
   }
 
   return {} as T;
