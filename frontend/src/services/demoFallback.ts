@@ -1173,6 +1173,92 @@ export async function demoApiFetch<T>(path: string, options: RequestInit = {}): 
   if (pathname === "/support/admin/tickets") {
     return state.tickets as T;
   }
+  if (pathname.startsWith("/support/tickets/") && pathname.endsWith("/messages") && method === "POST") {
+    const tid = pathname.split("/")[3];
+    const tkt = state.tickets.find((t) => t.id === tid) as { messages?: Array<Record<string, unknown>>; updated_at?: string } | undefined;
+    if (tkt) {
+      tkt.messages = tkt.messages || [];
+      tkt.messages.push({ id: `tm-${Date.now()}`, sender_role: "client", message: String(body.message || ""), created_at: new Date().toISOString() });
+      tkt.updated_at = new Date().toISOString();
+      saveState(state);
+      return tkt as T;
+    }
+  }
+  if (pathname.startsWith("/support/admin/tickets/") && pathname.endsWith("/status")) {
+    const tid = pathname.split("/")[4];
+    const tkt = state.tickets.find((t) => t.id === tid) as { status?: string; updated_at?: string } | undefined;
+    if (tkt) {
+      tkt.status = String(body.status || "resolved");
+      tkt.updated_at = new Date().toISOString();
+      saveState(state);
+      return tkt as T;
+    }
+  }
+  if (pathname.startsWith("/support/admin/tickets/") && pathname.endsWith("/reply") && method === "POST") {
+    const tid = pathname.split("/")[4];
+    const tkt = state.tickets.find((t) => t.id === tid) as { messages?: Array<Record<string, unknown>>; updated_at?: string } | undefined;
+    if (tkt) {
+      tkt.messages = tkt.messages || [];
+      tkt.messages.push({ id: `tm-${Date.now()}`, sender_role: "admin", message: String(body.message || ""), created_at: new Date().toISOString() });
+      tkt.updated_at = new Date().toISOString();
+      saveState(state);
+      return tkt as T;
+    }
+  }
+  if (pathname === "/competitors" && method === "POST") {
+    const comp = {
+      id: `comp-${Date.now()}`,
+      name: String(body.name || "Competitor"),
+      public_url: String(body.public_url || ""),
+      industry: String(body.industry || "E-Commerce"),
+      description: String(body.description || ""),
+      source_type: String(body.source_type || "manual_research"),
+      notes: String(body.notes || ""),
+      created_at: new Date().toISOString(),
+    };
+    state.competitors.unshift(comp);
+    saveState(state);
+    return comp as T;
+  }
+  if (pathname.startsWith("/competitors/") && method === "DELETE") {
+    const cid = pathname.split("/").pop();
+    state.competitors = state.competitors.filter((c) => c.id !== cid);
+    saveState(state);
+    return undefined as T;
+  }
+  if (pathname.startsWith("/competitors/") && pathname.endsWith("/analyze")) {
+    return { status: "ok", positioning_summary: "Sample positioning summary generated in Frontend Demo Mode." } as T;
+  }
+  if (pathname.startsWith("/budgets/recommendations/") && pathname.endsWith("/review")) {
+    return { status: String(body.decision || "approved") } as T;
+  }
+  if (pathname === "/budgets/simulate") {
+    const proposed = Number(body.proposed_budget || 5000);
+    return {
+      proposed_budget: proposed,
+      estimated_spend: Math.round(proposed * 30),
+      estimated_conversions: Math.round(proposed * 0.045),
+      estimated_revenue: Math.round(proposed * 30 * 18.5),
+      note: "Sample linear projection in Frontend Demo Mode.",
+    } as T;
+  }
+  if (pathname === "/budgets/evaluate") {
+    return { alerts_created: 0 } as T;
+  }
+  if (pathname === "/budgets/thresholds") {
+    return { status: "ok" } as T;
+  }
+  if (pathname.startsWith("/optimization/recommendations/") && pathname.endsWith("/status")) {
+    return { status: String(body.status || "approved") } as T;
+  }
+  if (pathname === "/predictions/train" || pathname === "/predictions/forecast") {
+    return { status: "ok", message: "Sample forecast refreshed in Frontend Demo Mode." } as T;
+  }
+  if (pathname === "/auth/profile" && method === "PATCH") {
+    if (body.full_name) state.full_name = String(body.full_name);
+    saveState(state);
+    return { status: "ok", full_name: state.full_name } as T;
+  }
 
   return {} as T;
 }
