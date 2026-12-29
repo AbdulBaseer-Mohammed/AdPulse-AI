@@ -2,8 +2,9 @@ import React, { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { BarChart3, Lock, Mail, Sparkles } from "lucide-react";
+import { BarChart3, Lock, Mail, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { isBackendConfigured } from "../services/demoFallback";
 
 const loginSchema = z.object({
   email: z.string().email("Valid email required"),
@@ -63,6 +64,12 @@ export const LoginPage: React.FC = () => {
     loginForm.setValue("email", "demo@adhub.ai");
     loginForm.setValue("password", "DemoPass123!");
     await handleLogin({ email: "demo@adhub.ai", password: "DemoPass123!" });
+  };
+
+  const fillAdminDemoCredentials = async () => {
+    loginForm.setValue("email", "admin@adhub.ai");
+    loginForm.setValue("password", "DemoPass123!");
+    await handleLogin({ email: "admin@adhub.ai", password: "DemoPass123!" });
   };
 
   return (
@@ -176,6 +183,23 @@ export const LoginPage: React.FC = () => {
               <Sparkles className="h-4 w-4" />
               Sign In with Seeded Demo Account (demo@adhub.ai)
             </button>
+
+            {!isBackendConfigured() && (
+              <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                <p>
+                  Running in <strong>Frontend Sample Demo Mode</strong> (no live backend URL configured).
+                </p>
+                <button
+                  type="button"
+                  onClick={fillAdminDemoCredentials}
+                  disabled={submitting}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-300 bg-white py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
+                  Try Admin Mode Demo (admin@adhub.ai)
+                </button>
+              </div>
+            )}
           </form>
         ) : (
           <form onSubmit={regForm.handleSubmit(handleRegister)} className="space-y-3">

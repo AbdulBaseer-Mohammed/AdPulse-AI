@@ -1,3 +1,10 @@
+import {
+  demoApiFetch,
+  exportDemoCsv,
+  isBackendConfigured,
+  isDemoModeActive,
+} from "./demoFallback";
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
 
 export function getStoredAccessToken(): string | null {
@@ -21,6 +28,7 @@ export function clearAuthStorage(): void {
   localStorage.removeItem("adhub_access_token");
   localStorage.removeItem("adhub_refresh_token");
   localStorage.removeItem("adhub_org_id");
+  localStorage.removeItem("adhub_demo_fallback");
 }
 
 async function tryRefreshTokens(): Promise<boolean> {
@@ -46,6 +54,11 @@ export async function apiFetch<T>(
   options: RequestInit = {},
   retryOn401 = true
 ): Promise<T> {
+  const isAuthAttempt = path === "/auth/login" || path === "/auth/register";
+  if (!isBackendConfigured() || (isDemoModeActive() && !isAuthAttempt)) {
+    return demoApiFetch<T>(path, options);
+  }
+
   const token = getStoredAccessToken();
   const orgId = getStoredOrgId();
   const headers = new Headers(options.headers || {});
@@ -60,10 +73,16 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    // Backend unreachable -> switch gracefully into Frontend Demo Mode
+    return demoApiFetch<T>(path, options);
+  }
 
   if (res.status === 401 && retryOn401) {
     const refreshed = await tryRefreshTokens();
@@ -93,6 +112,10 @@ export async function apiFetch<T>(
 }
 
 export async function downloadReportsCsv(queryString = ""): Promise<void> {
+  if (isDemoModeActive()) {
+    exportDemoCsv();
+    return;
+  }
   const token = getStoredAccessToken();
   const orgId = getStoredOrgId();
   const headers: Record<string, string> = {};
@@ -115,6 +138,10 @@ export async function downloadReportsCsv(queryString = ""): Promise<void> {
 
 
 export async function downloadReportPdf(reportId: string, title: string): Promise<void> {
+  if (isDemoModeActive()) {
+    window.print();
+    return;
+  }
   const token = getStoredAccessToken();
   const orgId = getStoredOrgId();
   const headers: Record<string, string> = {};
